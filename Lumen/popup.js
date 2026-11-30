@@ -152,6 +152,32 @@ function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// --- Riconoscimento URL vs ricerca ---
+// Prima (dalla v1.0) valeva "qualsiasi punto = URL": query come
+// "Il kernel linux 7.0.0.44 e' buono?" finivano su un host inesistente
+// (ERR_NAME_NOT_RESOLVED). Ora servono spazi assenti, http(s)://, un IP
+// valido o un dominio con TLD riconosciuto.
+const KNOWN_TLDS = new Set(`com org net edu gov mil info biz name pro mobi xyz app dev ai io me fm to ly tv cc ws
+online site shop store blog cloud tech news world live life email group guru page uk us ca au
+it co de fr es pt nl be ch se no dk fi pl cz ru ua cn jp kr in br mx ar cl nz sg hk tw th vn id my ph tr
+il sa ae gr ro bg hr sk hu ee lv lt si is lu ie mt cy mk ba rs me kz ge am az by md kg uz tj tm mn gg
+ne ng ci gh sn gm bf ml td bt np lk bd mm kh la bn tl pg fj ni gt`.split(/\s+/));
+
+function looksLikeUrl(text) {
+    if (!text || /\s/.test(text)) return false;            // mai un URL se contiene spazi
+    if (/^https?:\/\//i.test(text)) return true;          // già uno schema esplicito
+    // Indirizzo IP valido (ottetti ≤ 255)
+    if (/^(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?:\/[^\s]*)?$/.test(text)) {
+        const octets = text.split('/')[0].split(':')[0].split('.');
+        return octets.length === 4 && octets.every(o => Number(o) <= 255);
+    }
+    const host = text.split(/[/?#]/)[0].split(':')[0];
+    const parts = host.split('.');
+    if (parts.length < 2) return false;
+    if (!KNOWN_TLDS.has(parts[parts.length - 1].toLowerCase())) return false;
+    return parts.every(p => /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?$/u.test(p));
+}
+
 // Storage: chrome.storage dentro l'estensione, fallback per anteprima/apertura diretta
 const storageArea = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync)
     ? chrome.storage.sync
@@ -447,8 +473,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         let searchUrl = '';
-        if (query.startsWith('http://') || query.startsWith('https://') || query.includes('.')) {
-            searchUrl = query.startsWith('http') ? query : `https://${query}`;
+        if (looksLikeUrl(query)) {
+            searchUrl = /^https?:\/\//i.test(query) ? query : `https://${query}`;
         } else {
             if (currentEngine === 'bing') {
                 searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
